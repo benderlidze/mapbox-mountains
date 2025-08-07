@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Mapbox with Google & Bing Maps 3D Terrain - Mont Blanc</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+    <link href="https://api.mapbox.com/mapbox-gl-js/v3.14.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v3.14.0/mapbox-gl.js"></script>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            width: 100%;
+        }
+
+        .control-panel {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 15px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+            z-index: 1000;
+            max-width: 220px;
+        }
+
+        .control-panel label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            font-size: 12px;
+            color: #333;
+        }
+
+        .control-panel input[type="range"] {
+            width: 180px;
+            margin-bottom: 10px;
+        }
+
+        .control-panel select {
+            width: 100%;
+            padding: 5px;
+            margin-bottom: 10px;
+            border-radius: 3px;
+            border: 1px solid #ccc;
+            font-size: 12px;
+        }
+
+        .control-panel button {
+            width: 100%;
+            padding: 8px;
+            margin-top: 5px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+            font-size: 12px;
+        }
+
+        .control-panel button:hover {
+            background: #45a049;
+        }
+
+        .info-panel {
+            position: absolute;
+            bottom: 10px;
+            right: 10px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 12px;
+            border-radius: 5px;
+            font-size: 12px;
+            min-width: 200px;
+        }
+
+        .provider-group {
+            margin-bottom: 8px;
+            padding: 5px 0;
+            border-bottom: 1px solid #eee;
+        }
+
+        .provider-group:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+
+        .provider-label {
+            font-size: 10px;
+            color: #666;
+            font-weight: bold;
+            text-transform: uppercase;
+            margin-bottom: 3px;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+
+    <div class="control-panel">
+        <label for="terrain-exaggeration">Terrain Exaggeration: <span id="exaggeration-value">1.5</span></label>
+        <input type="range" id="terrain-exaggeration" min="0" max="3" step="0.1" value="1.5">
+
+        <label for="map-style">Map Style:</label>
+        <select id="map-style">
+            <option value="google-satellite">Google Satellite</option>
+            <option value="bing-satellite">Bing Satellite</option>
+            <option value="mapbox-satellite" selected>Mapbox Satellite</option>
+        </select>
+
+
+
+    </div>
+
+
+
+    <script>
+        mapboxgl.accessToken = 'pk.eyJ1Ijoic2VyaHV6IiwiYSI6ImNseXpvc3RlczJpbnIya3FscDU2aHc5d3EifQ.FHtPjde_lqensSHZxqthgw';
+
+        // API Keys - Replace with your own
+        const BING_MAPS_KEY = 'YOUR_BING_MAPS_API_KEY_HERE';
+        const GOOGLE_MAPS_KEY = 'YOUR_GOOGLE_MAPS_API_KEY_HERE';
+
+        // Mont Blanc coordinates
+        const MONT_BLANC = [6.8651, 45.8326];
+
+        let isAnimating = false;
+        let animationId;
+
+        // Function to create Google Maps style
+        function createGoogleStyle(mapType) {
+            let tileUrl;
+            switch (mapType) {
+                case 'satellite':
+                    tileUrl = `https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}&key=${GOOGLE_MAPS_KEY}`;
+                    break;
+                case 'roadmap':
+                    tileUrl = `https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}&key=${GOOGLE_MAPS_KEY}`;
+                    break;
+                case 'terrain':
+                    tileUrl = `https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}&key=${GOOGLE_MAPS_KEY}`;
+                    break;
+                case 'hybrid':
+                    tileUrl = `https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}&key=${GOOGLE_MAPS_KEY}`;
+                    break;
+            }
+
+            return {
+                version: 8,
+                sources: {
+                    'google-tiles': {
+                        type: 'raster',
+                        tiles: [
+                            tileUrl.replace('mt1', 'mt0'),
+                            tileUrl.replace('mt1', 'mt1'),
+                            tileUrl.replace('mt1', 'mt2'),
+                            tileUrl.replace('mt1', 'mt3')
+                        ],
+                        tileSize: 256,
+                        attribution: '© Google'
+                    }
+                },
+                layers: [
+                    {
+                        id: 'google-layer',
+                        type: 'raster',
+                        source: 'google-tiles'
+                    }
+                ]
+            };
+        }
+
+        // Function to create Bing Maps style
+        function createBingStyle(mapType) {
+            let tilePattern;
+            switch (mapType) {
+                case 'satellite':
+                    tilePattern = `https://ecn.t{0-3}.tiles.virtualearth.net/tiles/a{quadkey}.jpeg?g=587&mkt=en-US&token=${BING_MAPS_KEY}`;
+                    break;
+                case 'road':
+                    tilePattern = `https://ecn.t{0-3}.tiles.virtualearth.net/tiles/r{quadkey}.png?g=587&mkt=en-US&token=${BING_MAPS_KEY}`;
+                    break;
+                case 'aerial':
+                    tilePattern = `https://ecn.t{0-3}.tiles.virtualearth.net/tiles/h{quadkey}.jpeg?g=587&mkt=en-US&token=${BING_MAPS_KEY}`;
+                    break;
+            }
+
+            return {
+                version: 8,
+                sources: {
+                    'bing-tiles': {
+                        type: 'raster',
+                        tiles: [
+                            tilePattern.replace('{0-3}', '0'),
+                            tilePattern.replace('{0-3}', '1'),
+                            tilePattern.replace('{0-3}', '2'),
+                            tilePattern.replace('{0-3}', '3')
+                        ],
+                        tileSize: 256,
+                        attribution: '© Microsoft Corporation'
+                    }
+                },
+                layers: [
+                    {
+                        id: 'bing-layer',
+                        type: 'raster',
+                        source: 'bing-tiles'
+                    }
+                ]
+            };
+        }
+
+        const map = new mapboxgl.Map({
+            container: 'map',
+            zoom: 12,
+            center: MONT_BLANC,
+            pitch: 75,
+            bearing: -15,
+            style: 'mapbox://styles/mapbox/standard-satellite'
+        });
+
+        // Add navigation controls
+        map.addControl(new mapboxgl.NavigationControl());
+        map.addControl(new mapboxgl.ScaleControl({ maxWidth: 100, unit: 'metric' }));
+        map.addControl(new mapboxgl.FullscreenControl());
+
+        map.on('style.load', () => {
+            // Add DEM source for 3D terrain
+            if (!map.getSource('mapbox-dem')) {
+                map.addSource('mapbox-dem', {
+                    'type': 'raster-dem',
+                    'url': 'mapbox://mapbox.mapbox-terrain-dem-v1',
+                    'tileSize': 512,
+                    'maxzoom': 14
+                });
+            }
+
+            // Set terrain with exaggerated height
+            map.setTerrain({ 'source': 'mapbox-dem', 'exaggeration': 1.5 });
+
+            // Add Mont Blanc marker
+            const montBlancMarker = new mapboxgl.Marker({ color: '#FF0000', scale: 1.2 })
+                .setLngLat(MONT_BLANC)
+                .setPopup(new mapboxgl.Popup({ offset: 25 }).setHTML(`
+                <div style="text-align: center;">
+                    <h3 style="margin: 0 0 10px 0;">🏔️ Mont Blanc</h3>
+                    <p style="margin: 0;"><strong>Highest peak in Western Europe</strong><br>
+                    Elevation: 4,809m (15,777ft)<br>
+                    First ascent: August 8, 1786<br>
+                    <em>Monte Bianco (Italian) | Mont-Blanc (French)</em></p>
+                </div>
+            `))
+                .addTo(map);
+
+            // Add surrounding peaks with enhanced info
+            const peaks = [
+                {
+                    name: 'Aiguille du Midi',
+                    coords: [6.8874, 45.8463],
+                    elevation: '3,842m',
+                    description: 'Famous cable car destination with panoramic views'
+                },
+                {
+                    name: 'Mont Blanc du Tacul',
+                    coords: [6.8859, 45.8472],
+                    elevation: '4,248m',
+                    description: 'Technical climbing peak, part of Mont Blanc massif'
+                },
+                {
+                    name: 'Aiguille Verte',
+                    coords: [6.9669, 45.9336],
+                    elevation: '4,122m',
+                    description: 'The Green Needle - challenging alpine climbing'
+                },
+                {
+                    name: 'Les Grandes Jorasses',
+                    coords: [6.9867, 45.8678],
+                    elevation: '4,208m',
+                    description: 'Iconic north face, legendary mountaineering route'
+                },
+                {
+                    name: 'Dent du Géant',
+                    coords: [6.9509, 45.8439],
+                    elevation: '4,013m',
+                    description: 'The Giant\'s Tooth - distinctive rock spire'
+                }
+            ];
+
+            peaks.forEach((peak, index) => {
+                new mapboxgl.Marker({ color: '#FFA500', scale: 0.8 })
+                    .setLngLat(peak.coords)
+                    .setPopup(new mapboxgl.Popup({ offset: 20 }).setHTML(`
+                    <div style="min-width: 200px;">
+                        <h4 style="margin: 0 0 8px 0;">⛰️ ${peak.name}</h4>
+                        <p style="margin: 0;"><strong>Elevation:</strong> ${peak.elevation}<br>
+                        <strong>Description:</strong> ${peak.description}</p>
+                    </div>
+                `))
+                    .addTo(map);
+            });
+
+            // Add towns and points of interest
+            const locations = [
+                { name: 'Chamonix', coords: [6.8694, 45.9237], type: 'town', icon: '🏘️' },
+                { name: 'Courmayeur', coords: [6.9685, 45.7975], type: 'town', icon: '🏘️' },
+                { name: 'Mer de Glace', coords: [6.9288, 45.9089], type: 'glacier', icon: '🧊' }
+            ];
+
+            locations.forEach(location => {
+                const el = document.createElement('div');
+                el.style.cssText = `
+                background-color: ${location.type === 'town' ? '#4CAF50' : '#2196F3'};
+                width: 20px;
+                height: 20px;
+                border-radius: 50%;
+                border: 2px solid white;
+                cursor: pointer;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 10px;
+                box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+            `;
+                el.textContent = location.icon;
+
+                new mapboxgl.Marker(el)
+                    .setLngLat(location.coords)
+                    .setPopup(new mapboxgl.Popup({ offset: 15 }).setHTML(`
+                    <h4>${location.icon} ${location.name}</h4>
+                    <p>Type: ${location.type}</p>
+                `))
+                    .addTo(map);
+            });
+        });
+
+        // Terrain exaggeration control
+        const terrainSlider = document.getElementById('terrain-exaggeration');
+        const exaggerationValue = document.getElementById('exaggeration-value');
+
+        terrainSlider.addEventListener('input', (e) => {
+            const value = parseFloat(e.target.value);
+            exaggerationValue.textContent = value;
+            if (map.getTerrain()) {
+                map.setTerrain({ 'source': 'mapbox-dem', 'exaggeration': value });
+            }
+        });
+
+        // Style switcher with enhanced feedback
+        const styleSelect = document.getElementById('map-style');
+        const currentStyleDiv = document.getElementById('current-style');
+
+        styleSelect.addEventListener('change', (e) => {
+            const selectedStyle = e.target.value;
+            const [provider, type] = selectedStyle.split('-');
+
+            // Update style display
+
+            if (provider === 'mapbox') {
+                // Use Mapbox styles
+                const styleMap = {
+                    'mapbox-satellite': 'mapbox://styles/mapbox/standard-satellite',
+                    'mapbox-outdoors': 'mapbox://styles/mapbox/outdoors-v12',
+                    'mapbox-streets': 'mapbox://styles/mapbox/streets-v12'
+                };
+                map.setStyle(styleMap[selectedStyle]);
+            } else if (provider === 'google') {
+                // Use Google Maps styles
+                map.setStyle(createGoogleStyle(type));
+            } else if (provider === 'bing') {
+                // Use Bing Maps styles
+                map.setStyle(createBingStyle(type));
+            }
+
+            // Re-add terrain after style change
+            map.once('styledata', () => {
+                if (!map.getSource('mapbox-dem')) {
+                    map.addSource('mapbox-dem', {
+                        'type': 'raster-dem',
+                        'url': 'mapbox://mapbox.mapbox-terrain-dem-v1',
+                        'tileSize': 512,
+                        'maxzoom': 14
+                    });
+                }
+                map.setTerrain({
+                    'source': 'mapbox-dem',
+                    'exaggeration': parseFloat(terrainSlider.value)
+                });
+            });
+        });
+
+
+
+
+
+
+
+
+        // // Click for detailed location info
+        // map.on('click', (e) => {
+        //     const elevation = map.queryTerrainElevation(e.lngLat);
+        //     new mapboxgl.Popup()
+        //         .setLngLat(e.lngLat)
+        //         .setHTML(`
+        //         <div style="min-width: 250px;">
+        //             <h4>📍 Location Details</h4>
+        //             <p><strong>Coordinates:</strong><br>
+        //             Latitude: ${e.lngLat.lat.toFixed(6)}°<br>
+        //             Longitude: ${e.lngLat.lng.toFixed(6)}°</p>
+        //             <p><strong>Elevation:</strong> ${elevation ? Math.round(elevation) + 'm (' + Math.round(elevation * 3.28084) + 'ft)' : 'Not available'}</p>
+        //             <p style="font-size: 11px; color: #666;">
+        //                 <em>Click and drag to explore the terrain in 3D</em>
+        //             </p>
+        //         </div>
+        //     `)
+        //         .addTo(map);
+        // });
+
+       
+
+        // Handle map load errors gracefully
+        map.on('error', (e) => {
+            console.error('Map error:', e.error);
+            if (e.error && e.error.status === 401) {
+                alert('Authentication error. Please check your API keys.');
+            }
+        });
+
+        // Performance monitoring
+        let loadStartTime = Date.now();
+        map.on('idle', () => {
+            console.log(`Map loaded in ${Date.now() - loadStartTime}ms`);
+        });
+    </script>
+</body>
+
+</html>
